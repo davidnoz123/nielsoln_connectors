@@ -513,8 +513,20 @@ func resolve(root, raw string) (string, error) {
 		// Naming the shared folder is what lets Claude correct itself. Without
 		// it, a refusal is a dead end: it cannot tell whether it guessed the
 		// wrong path or has no access at all, and it concludes the latter.
+		//
+		// AND NAMING THE PATH ASKED FOR, by the same argument, which this said
+		// nothing about until 12 Dec 2026. The branch at the top of resolve has
+		// always named it, so one request was answered two ways: a drive-less
+		// path is not absolute on Windows and is caught there, and IS absolute
+		// on Linux and falls through to here. One wording for both, so the
+		// platform stops deciding how much Claude is told.
+		//
+		// `raw` and not `real`. What was asked for tells Claude nothing it did
+		// not already know, where the resolved path would describe a filesystem
+		// it has just been refused.
 		return "", refuse("not_allowed",
-			"That is outside the folder shared for this session, which is %s.", root)
+			"%s is not inside the folder shared for this session, which is %s.",
+			raw, root)
 	}
 	return real, nil
 }

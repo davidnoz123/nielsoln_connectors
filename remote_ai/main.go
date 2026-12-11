@@ -723,9 +723,26 @@ func opListDirectory(root string, args json.RawMessage) (any, error) {
 		entries = append(entries, e)
 	}
 	sort.Slice(entries, func(i, j int) bool {
-		return strings.ToLower(entries[i].Name) < strings.ToLower(entries[j].Name)
+		return nameLess(entries[i].Name, entries[j].Name)
 	})
 	return listDirectoryResult{Path: path, Entries: entries}, nil
+}
+
+// nameLess orders two names the one way both connectors do.
+//
+// Folded first, so the sequence reads as a person expects and matches what
+// list_directory has always done. Then raw, because folding creates ties:
+// "Alpha" and "alpha" fold to one key, can coexist on Linux, and sort.Slice
+// is NOT stable. Without the raw tie-break Go would separate them
+// arbitrarily where the Python connector's stable sort would not, so the
+// parity suite would pass on Windows, where the two names cannot coexist,
+// and flake everywhere else. r370.
+func nameLess(a, b string) bool {
+	la, lb := strings.ToLower(a), strings.ToLower(b)
+	if la != lb {
+		return la < lb
+	}
+	return a < b
 }
 
 func opReadFile(root string, args json.RawMessage) (any, error) {
@@ -1528,6 +1545,13 @@ func opSearchFiles(root string, args json.RawMessage) (any, error) {
 			result.Complete = false
 			continue
 		}
+		// os.ReadDir sorts by RAW name, which is not the order the answer is
+		// given in: "README.md" leads by byte and follows by fold. The walk's
+		// order decides which matches survive a limit, so the two have to be
+		// one order. r370.
+		sort.Slice(entries, func(i, j int) bool {
+			return nameLess(entries[i].Name(), entries[j].Name())
+		})
 		for _, it := range entries {
 			result.Scanned++
 			full := filepath.Join(here, it.Name())
@@ -1578,8 +1602,7 @@ func opSearchFiles(root string, args json.RawMessage) (any, error) {
 			if result.Matches[i].Modified != result.Matches[j].Modified {
 				return result.Matches[i].Modified > result.Matches[j].Modified
 			}
-			return strings.ToLower(result.Matches[i].Path) <
-				strings.ToLower(result.Matches[j].Path)
+			return nameLess(result.Matches[i].Path, result.Matches[j].Path)
 		})
 		if len(result.Matches) > limit {
 			// Truncated AFTER sorting, so these really are the newest, and
@@ -1589,8 +1612,7 @@ func opSearchFiles(root string, args json.RawMessage) (any, error) {
 		}
 	} else {
 		sort.Slice(result.Matches, func(i, j int) bool {
-			return strings.ToLower(result.Matches[i].Path) <
-				strings.ToLower(result.Matches[j].Path)
+			return nameLess(result.Matches[i].Path, result.Matches[j].Path)
 		})
 	}
 	return result, nil
@@ -1783,6 +1805,13 @@ func opSearchContent(root string, args json.RawMessage) (any, error) {
 			result.Complete = false
 			continue
 		}
+		// os.ReadDir sorts by RAW name, which is not the order the answer is
+		// given in: "README.md" leads by byte and follows by fold. The walk's
+		// order decides which matches survive a limit, so the two have to be
+		// one order. r370.
+		sort.Slice(entries, func(i, j int) bool {
+			return nameLess(entries[i].Name(), entries[j].Name())
+		})
 		for _, it := range entries {
 			result.Scanned++
 			full := filepath.Join(here, it.Name())
@@ -2002,8 +2031,14 @@ func opSearchContent(root string, args json.RawMessage) (any, error) {
 		}
 	}
 	sort.Slice(result.Matches, func(i, j int) bool {
+		// FOLDED, like every other match sort in both connectors. This one
+		// compared raw bytes and was the single outlier of the six, which is
+		// why the two connectors returned the same matches in a different
+		// order and every page of a paged search differed. Measured against
+		// the Python connector on 12 Dec 2026: four calls, four disagreements.
+		// r370.
 		if result.Matches[i].Path != result.Matches[j].Path {
-			return result.Matches[i].Path < result.Matches[j].Path
+			return nameLess(result.Matches[i].Path, result.Matches[j].Path)
 		}
 		return result.Matches[i].Line < result.Matches[j].Line
 	})

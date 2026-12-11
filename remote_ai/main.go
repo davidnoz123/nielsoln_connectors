@@ -478,9 +478,32 @@ func resolve(root, raw string) (string, error) {
 			// its parent does and is link-free by the same argument.
 			real = p
 		} else {
-			return "", refuse("not_found",
-				"There is nothing at %s. The folder shared for this session is %s.",
-				raw, root)
+			// NEITHER EXISTS, AND THAT IS STILL NOT THIS FUNCTION'S ANSWER
+			// TO GIVE. This branch used to refuse not_found here, which
+			// decided absence before containment and therefore answered
+			// not_found for a path OUTSIDE the share -- the one thing the
+			// path rules in PROTOCOL.md, item 4 of what the harness must
+			// prove, and the comment on the containment check below all say
+			// must never happen.
+			//
+			// Measured 11 Dec 2026 on Windows and on Linux: a climb out of
+			// the share landing on an absent path whose parent is absent too
+			// came back not_found, where the Python connector said
+			// not_allowed. "No such file" sends Claude hunting for the right
+			// name; a climb out of the share is exactly when it should stop.
+			//
+			// It survived because no case used that shape. The only case
+			// aimed at item 4 asks for a drive-less path, which Windows does
+			// not treat as absolute and diverts to the branch at the top of
+			// this function, so on the platform the fixtures were recorded on
+			// the requirement was decided by code that case never executed.
+			//
+			// So containment decides, and absence is left to the operation,
+			// which is where the Python connector has always left it: its
+			// resolver never answers not_found at all. Nothing loses a
+			// not_found by this. The read operations each carry their own and
+			// write_file stats the parent and refuses by name.
+			real = p
 		}
 	}
 
